@@ -17,7 +17,6 @@ from scverifier.pipelines.verification_pipeline import VerificationPipeline
 
 # TODO: Finda better way to progressively write
 # TODO: Add csv suport (think about it better) in the test too
-# TODO: Add support for  skip_extraction_eval and use_all_propositions
 class BulkVerifier:
     def __init__(
         self,
@@ -114,11 +113,23 @@ class BulkVerifier:
     ):
         """
         Verify all claims in the dataset.
+
+        Args:
+            kb_only: If True, use only existing knowledge base data (no online
+                search, no new papers processed). Requires an existing KB.
+            skip_extraction_eval: If True, skip quality evaluation during
+                proposition extraction. Only applies when searching for new papers.
+            use_all_propositions: If True, use all propositions instead of only
+                quality ones during claim verification.
         """
 
-        use_search = self.method in (
-            VerificationMethod.AGENT_WITH_SEARCH,
-            VerificationMethod.AGENTLESS_WITH_SEARCH,
+        use_search = (
+            self.method
+            in (
+                VerificationMethod.AGENT_WITH_SEARCH,
+                VerificationMethod.AGENTLESS_WITH_SEARCH,
+            )
+            and not kb_only
         )
         use_agent = self.method in (
             VerificationMethod.AGENT,
@@ -148,7 +159,18 @@ class BulkVerifier:
 
         # Initialize verifier based on method
         pipeline = VerificationPipeline(kb=self.kb) if not use_agent else None
-        agent = AutonomousClaimAgent(kb=self.kb, allow_online_search=use_search) if use_agent else None
+        agent = (
+            AutonomousClaimAgent(
+                kb=self.kb,
+                allow_online_search=use_search,
+                quality_only=not use_all_propositions,
+            )
+            if use_agent
+            else None
+        )
+        # Skip extraction quality evaluation (only relevant when searching for new papers)
+        if pipeline is not None:
+            pipeline.extractor.skip_evaluation = skip_extraction_eval
 
         self.load(max_items=max_items)
         if resume:
@@ -165,17 +187,26 @@ class BulkVerifier:
             print(f"Verifying claim {claim_id}: {claim_text}")
 
             try:
+                # quality_claims controls whether to filter to quality propositions during verification
+                quality_claims = not use_all_propositions
+
                 if use_agent and agent is not None:
                     result = agent.verify_claim(
                         claim_text,
                     )
                 elif pipeline is not None:
-                    result = pipeline.verify_claim_with_search(
-                        claim_text,
-                        max_papers=max_papers,
-                        # skip_extraction_eval=skip_extraction_eval,
-                        # use_all_propositions=use_all_propositions,
-                    )
+                    if use_search:
+                        result = pipeline.verify_claim_with_search(
+                            claim_text,
+                            max_papers=max_papers,
+                            quality_claims=quality_claims,
+                        )
+                    else:
+                        # KB-only mode (or a no-search method): no online search, no new papers
+                        result = pipeline.verify_claim_from_kb(
+                            claim_text,
+                            quality_claims=quality_claims,
+                        )
                 else:
                     raise ValueError("No verification method selected.")
 

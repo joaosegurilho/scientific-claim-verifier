@@ -2,7 +2,7 @@
 Command line inteface for scverifier.
 
 scverifier verify "claim" [--max-papers N] [--kb-only] [--skip-extraction-eval] [--use-all-propositions]
-scverifier extract [paths...] (no args → demo paper)
+scverifier extract [paths...] (no args → demo paper; .jsonl → SciFact-style corpus, see also --skip-extraction-eval/--limit)
 scverifier webapp [--port N]
 scverifier query "question"
 scverifier bulk <file> [--output FILE] [--method ...]
@@ -59,7 +59,17 @@ def main():
         "files",
         nargs="*",
         type=Path,
-        help="File(s) or folder(s) to process (default: data/demo_paper.pdf)",
+        help="File(s) or folder(s) to process: PDF/TXT/MD, or a SciFact-style corpus JSONL (default: data/demo_paper.pdf)",
+    )
+    extract_parser.add_argument(
+        "--skip-extraction-eval",
+        action="store_true",
+        help="Skip quality evaluation during proposition extraction (faster, accepts all propositions). Useful for large corpus JSONL files.",
+    )
+    extract_parser.add_argument(
+        "--limit",
+        type=int,
+        help="Process only the first N papers of each corpus JSONL file (useful for testing).",
     )
 
     ## Web App Parser
@@ -191,12 +201,16 @@ def main():
     elif args.command == "extract":
         from scverifier.pipelines.extraction_pipeline import ExtractionPipeline
 
-        paths_to_process = args.files if args.files else Path("data/demo_paper.pdf")
+        paths_to_process = args.files if args.files else [Path("data/demo_paper.pdf")]
         print()
-        print(f"Processing: {paths_to_process}")
+        print(f"Processing: {[str(p) for p in paths_to_process]}")
 
-        extraction_pipeline = ExtractionPipeline(arg_path=paths_to_process)
-        extraction_pipeline(paths_to_process)
+        extraction_pipeline = ExtractionPipeline(
+            arg_path=paths_to_process,
+            skip_evaluation=args.skip_extraction_eval,
+            limit=args.limit,
+        )
+        extraction_pipeline()
 
     elif args.command == "webapp":
         import uvicorn
